@@ -18,6 +18,8 @@ Unlike the separate 3-class research and dual-architecture deployment suite in t
 
 The application follows a clean, two-file modular design: `streamlit_app.py` manages the form UI, dynamic result theming, probability progress bars, and layout components, while `function.py` loads the cached model artifacts, builds structured Pandas inputs, runs local inference, and produces three synchronized LIME views. Whether a visitor tests the hosted demo or runs the project locally, every calculation stays reproducible inside one lightweight Python environment with clear, categorized error routing.
 
+🔗 **Try it live** at [maternal-health-risk-2-target-lime.streamlit.app](https://maternal-health-risk-2-target-lime.streamlit.app/). Because this hosted app executes preprocessing, `AdaBoost` inference, and LIME explanation generation entirely in-process using the bundled `2-Label-Maternal-Health-Risk-Model/` artifacts, no separate API server, database connection, or personal API key is needed. You can adjust any of the six vital signs directly in your browser and inspect both the binary risk probability breakdown and all three local explanation views immediately.
+
 > ⚠️ **Medical Disclaimer:** This application is built strictly for educational, research, and portfolio demonstration purposes. Its predictions are produced by a machine learning model trained on historical tabular records (`446` patient instances) and it is **not** a certified medical device. It must never be used to diagnose, screen, or replace professional obstetric evaluation.
 
 ---
