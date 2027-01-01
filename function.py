@@ -7,8 +7,10 @@ import streamlit as st
 import scipy
 import lime
 import lime.lime_tabular
-from datetime import date
+from pathlib import Path
 import joblib
+
+MODEL_DIR = Path(__file__).resolve().parent / "2-Label-Maternal-Health-Risk-Model"
 
 @st.cache_resource
 def load_models():
@@ -18,8 +20,8 @@ def load_models():
     server startup, preventing redundant memory resets on every UI interaction.
     """
     try:
-        best_model = joblib.load("2-Label-Maternal-Health-Risk-Model/best_model_final.joblib")
-        lime_training_data = np.load("2-Label-Maternal-Health-Risk-Model/lime_training_data.npy")
+        best_model = joblib.load(MODEL_DIR / "best_model_final.joblib")
+        lime_training_data = np.load(MODEL_DIR / "lime_training_data.npy")
 
         return best_model, lime_training_data
         

@@ -2,8 +2,6 @@
 # 1. IMPORT NECESSARY LIBRARIES
 # ==============================================================================
 import streamlit as st
-import requests
-import datetime
 import streamlit.components.v1 as components
 
 # Importing the core machine learning and data processing pipelines from the external module
@@ -323,7 +321,7 @@ st.markdown(
     f"""
     <div style='text-align: center; color: #A0AEC0; font-size: 14px; font-family: sans-serif; padding-bottom: 20px;'>
         <p style='margin-bottom: 8px;'>
-            🛠️ <strong>Built With:</strong> Frontend UI (Streamlit) | Backend API (FastAPI) | Machine Learning (Scikit-Learn) | Explainable AI (LIME) | Data Processing (Pandas & Numpy)
+            🛠️ <strong>Built With:</strong> Frontend UI (Streamlit) | Local Inference Engine (function.py) | Machine Learning (Scikit-Learn) | Explainable AI (LIME) | Data Processing (Pandas & NumPy)
         </p>
         <p style='margin-bottom: 8px;'>
             👨‍💻 Developed by <strong>Silvio Christian Joe</strong> &nbsp;|&nbsp; <a href='https://github.com/viochris' target='_blank' style='color: #00C9FF; text-decoration: none;'>GitHub (@viochris)</a>
