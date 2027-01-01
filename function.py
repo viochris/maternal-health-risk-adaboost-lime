@@ -10,7 +10,12 @@ import lime.lime_tabular
 from pathlib import Path
 import joblib
 
-MODEL_DIR = Path(__file__).resolve().parent / "2-Label-Maternal-Health-Risk-Model"
+_HERE = Path(__file__).resolve().parent
+MODEL_DIR = (
+    _HERE / "2-Label-Maternal-Health-Risk-Model"
+    if (_HERE / "2-Label-Maternal-Health-Risk-Model").exists()
+    else _HERE.parent / "2-Label-Maternal-Health-Risk-Model"
+)
 
 @st.cache_resource
 def load_models():
