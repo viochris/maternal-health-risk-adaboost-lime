@@ -234,44 +234,36 @@ def explain(df_testing: pd.DataFrame, best_model=best_model, X_train_processed: 
         preprocessor = best_model.named_steps["Preprocessing"]
         ml_model = best_model.named_steps["Model"]
 
-        # LIME tabular explainer strictly requires dense numpy arrays; sparse matrices 
-        # (often produced by OneHotEncoder) must be explicitly converted to prevent type errors.
-        if scipy.sparse.issparse(X_train_processed):
-            X_train_processed = X_train_processed.toarray()
+        # The background data is stored scaled, so convert it back to the original units
+        scaler = preprocessor.named_transformers_["Standard Scaler"]
+        background = scaler.inverse_transform(X_train_processed)
 
         # Use the injected feature names metadata to accurately label the LIME output chart
         preprocessor.verbose_feature_names_out = False
         features = preprocessor.get_feature_names_out()
-
-        # Initialize the Tabular Explainer with the pre-processed background data
+        
+        # Initialize the Tabular Explainer with the background data in original units
         explainer = lime.lime_tabular.LimeTabularExplainer(
-            training_data=X_train_processed,
+            training_data=background,
             feature_names=features,
             class_names=target_labels,
             mode="classification",
-            random_state=random_seed
+            random_state=random_seed,
         )
 
-        # Isolate the single row and apply the exact same preprocessing pipeline used during training
-        status_raw = df_testing.iloc[[0]]
-        status_processed = preprocessor.transform(status_raw)
+        # LIME creates variations in original units, so scale them before the model sees them
+        def predict_original(rows):
+            rows = np.where(rows == 0, background.min(axis=0), rows)
+            frame = pd.DataFrame(rows, columns=list(features))
+            return ml_model.predict_proba(preprocessor.transform(frame))
 
-        # Convert the processed single instance to a dense array to match the background data format
-        if scipy.sparse.issparse(status_processed):
-            status_processed = status_processed.toarray()
-
-        # LIME's explain_instance strictly requires a 1D array for the data_row parameter
-        status_data_1d = status_processed[0]
-
-        # Generate the explanation using ONLY the isolated ML model's predict_proba method,
-        # bypassing the full pipeline since the data is already preprocessed.
+        # Explain the single patient using the original input values
         explanation = explainer.explain_instance(
-            data_row=status_data_1d,
-            predict_fn=ml_model.predict_proba,
+            data_row=df_testing.iloc[0].to_numpy(dtype=float),
+            predict_fn=predict_original,
             num_features=10,
-            labels=(1,)
+            top_labels=len(target_labels) if len(target_labels) > 2 else 1,
         )
-
         # Matplotlib figure object from the LIME explanation
         fig = explanation.as_pyplot_figure()
         fig.suptitle("LIME Local Explanation", fontsize=14, fontweight="bold", y=1.05)
