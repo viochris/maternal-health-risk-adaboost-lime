@@ -1,15 +1,23 @@
 # ==============================================================================
-# 1. IMPORT NECESSARY LIBRARIES
+# 0. REQUIRED LIBRARIES & DEPENDENCIES
 # ==============================================================================
+# --- Standard Libraries ---
+from pathlib import Path
+
+# --- Third-Party Libraries ---
+import joblib
+import lime.lime_tabular
 import numpy as np
 import pandas as pd
-import streamlit as st
-import scipy
-import lime
-import lime.lime_tabular
-from pathlib import Path
-import joblib
 
+# --- Web Dashboard Framework ---
+import streamlit as st
+
+
+# ==============================================================================
+# 1. MODEL LOADING
+# ==============================================================================
+# Resolve model directory relative to this file, with fallback to parent directory
 _HERE = Path(__file__).resolve().parent
 MODEL_DIR = (
     _HERE / "2-Label-Maternal-Health-Risk-Model"
@@ -17,11 +25,12 @@ MODEL_DIR = (
     else _HERE.parent / "2-Label-Maternal-Health-Risk-Model"
 )
 
+
 @st.cache_resource
 def load_models():
     """
     Loads the trained machine learning model and LIME background data into memory.
-    Uses @st.cache_resource so these heavy files are loaded only once during 
+    Uses @st.cache_resource so these heavy files are loaded only once during
     server startup, preventing redundant memory resets on every UI interaction.
     """
     try:
@@ -29,7 +38,7 @@ def load_models():
         lime_training_data = np.load(MODEL_DIR / "lime_training_data.npy")
 
         return best_model, lime_training_data
-        
+
     # ---------------------------------------------------------
     # EXCEPTION HANDLING & ERROR ROUTING (STREAMLIT LEVEL)
     # ---------------------------------------------------------
@@ -70,7 +79,9 @@ def load_models():
             st.error(f"🚨 **[UNKNOWN ERROR] {error_type}:** Unexpected failure during execution. Details: `{error_raw}`")
             st.stop()
 
+
 best_model, lime_training_data = load_models()
+
 
 # ==============================================================================
 # 2. GLOBAL CONFIGURATION
@@ -79,6 +90,7 @@ RANDOM_SEED = 42
 TARGET_LABELS = ["low risk", "elevated risk"]
 num_columns = ["Age", "SystolicBP", "DiastolicBP", "BS", "BodyTemp", "HeartRate"]
 cat_columns = ["RiskLevel"]
+
 
 # ==============================================================================
 # 3. DATA PREPARATION FUNCTIONS (FEATURE ENGINEERING)
@@ -89,14 +101,14 @@ def prepare_data(
     diastolic_bp: int,
     blood_glucose: float,
     body_temp: float,
-    heart_rate: int
+    heart_rate: int,
 ) -> pd.DataFrame:
     """
     Transforms raw patient health input parameters into a structured Pandas DataFrame.
     Prepares the data exactly as required by the preprocessing pipeline.
     """
     try:
-        # Pandas requires scalar values to be wrapped in iterables (like lists) 
+        # Pandas requires scalar values to be wrapped in iterables (like lists)
         # to construct a DataFrame successfully when an explicit index is not provided.
         df_testing = pd.DataFrame({
             "Age": [age],
@@ -104,9 +116,9 @@ def prepare_data(
             "DiastolicBP": [diastolic_bp],
             "BS": [blood_glucose],
             "BodyTemp": [body_temp],
-            "HeartRate": [heart_rate]
+            "HeartRate": [heart_rate],
         })
-        
+
         return df_testing
 
     # ---------------------------------------------------------
@@ -149,10 +161,15 @@ def prepare_data(
             st.error(f"🚨 **[UNKNOWN ERROR] {error_type}:** Unexpected failure during execution. Details: `{error_raw}`")
             st.stop()
 
+
 # ==============================================================================
 # 4. INFERENCE FUNCTION (PREDICTION)
 # ==============================================================================
-def predict(df_testing: pd.DataFrame, best_model=best_model, target_labels: list = TARGET_LABELS) -> tuple:
+def predict(
+    df_testing: pd.DataFrame,
+    best_model=best_model,
+    target_labels: list = TARGET_LABELS,
+) -> tuple:
     """
     Executes model inference on the prepared DataFrame.
     Extracts the predicted class label, overall confidence, and exact probabilities for both
@@ -162,22 +179,22 @@ def predict(df_testing: pd.DataFrame, best_model=best_model, target_labels: list
         # Generate predictions and probabilities using the loaded model
         y_pred = best_model.predict(df_testing)
         y_pred_proba = best_model.predict_proba(df_testing)
-        
-        # Bulletproof flattening: some estimators return 1D prediction arrays while others 
+
+        # Bulletproof flattening: some estimators return 1D prediction arrays while others
         # return 2D arrays, so flattening ensures a consistent, single-value extraction below.
         y_pred_flat = np.array(y_pred).flatten()
-        
+
         # Extract specific values for the single patient instance (index 0)
         pred_index = int(y_pred_flat[0])
         prediction = target_labels[pred_index]
-        
+
         # Extract the highest probability (confidence score) and format it as a percentage string (e.g., "95.5%")
         prediction_conf = ((y_pred_proba.max(axis=1) * 100).round(2).astype(str) + "%")[0]
-        
+
         # Extract the raw floating-point probabilities for each specific risk level class for granular UI display
-        low_risk_score  = y_pred_proba[:, 0].astype(float)[0]
-        elevated_risk_score  = y_pred_proba[:, 1].astype(float)[0]
-        
+        low_risk_score = y_pred_proba[:, 0].astype(float)[0]
+        elevated_risk_score = y_pred_proba[:, 1].astype(float)[0]
+
         return prediction, prediction_conf, low_risk_score, elevated_risk_score
 
     # ---------------------------------------------------------
@@ -220,56 +237,57 @@ def predict(df_testing: pd.DataFrame, best_model=best_model, target_labels: list
             st.error(f"🚨 **[UNKNOWN ERROR] {error_type}:** An unexpected error occurred during prediction. Details: `{error_raw}`")
             st.stop()
 
+
 # ==============================================================================
 # 5. EXPLAINABILITY FUNCTION (LIME)
 # ==============================================================================
-def explain(df_testing: pd.DataFrame, best_model=best_model, X_train_processed: np.ndarray=lime_training_data, target_labels: list = TARGET_LABELS, random_seed: int = RANDOM_SEED) -> tuple:
+def explain(
+    df_testing: pd.DataFrame,
+    best_model=best_model,
+    X_train_processed: np.ndarray = lime_training_data,
+    target_labels: list = TARGET_LABELS,
+    random_seed: int = RANDOM_SEED,
+) -> tuple:
     """
-    Generates a LIME (Local Interpretable Model-agnostic Explanations) HTML output.
-    Bypasses background data transformation as X_train_processed is already encoded.
+    Generates LIME (Local Interpretable Model-agnostic Explanations) outputs: HTML, Matplotlib figure, and feature weights.
+    Inverse-transforms the Yeo-Johnson background data so explanations are displayed in original units.
     """
     try:
-        # Isolate the preprocessing step and model from the pipeline 
+        # Isolate the preprocessing step and model from the pipeline
         # to process background data and predictions separately for LIME compatibility.
         preprocessor = best_model.named_steps["Preprocessing"]
         ml_model = best_model.named_steps["Model"]
 
-        # LIME tabular explainer strictly requires dense numpy arrays; sparse matrices 
-        # (often produced by OneHotEncoder) must be explicitly converted to prevent type errors.
-        if scipy.sparse.issparse(X_train_processed):
-            X_train_processed = X_train_processed.toarray()
+        # The background data is stored Yeo-Johnson transformed, so convert it back to original units
+        scaler = preprocessor.named_transformers_["yeo_johnson"]
+        background = scaler.inverse_transform(X_train_processed)
 
-        # Use the injected feature names metadata to accurately label the LIME output chart
+        # Extract original feature names from the preprocessor
         preprocessor.verbose_feature_names_out = False
         features = preprocessor.get_feature_names_out()
 
-        # Initialize the Tabular Explainer with the pre-processed background data
+        # Initialize the Tabular Explainer with the background data in original units
         explainer = lime.lime_tabular.LimeTabularExplainer(
-            training_data=X_train_processed,
+            training_data=background,
             feature_names=features,
             class_names=target_labels,
             mode="classification",
-            random_state=random_seed
+            random_state=random_seed,
         )
 
-        # Isolate the single row and apply the exact same preprocessing pipeline used during training
-        status_raw = df_testing.iloc[[0]]
-        status_processed = preprocessor.transform(status_raw)
+        # LIME creates variations in original units, so transform them before the model sees them
+        def predict_original(rows):
+            # LIME fills constant bins with 0, so replace it with the real minimum value
+            rows = np.where(rows == 0, background.min(axis=0), rows)
+            frame = pd.DataFrame(rows, columns=list(features))
+            return ml_model.predict_proba(preprocessor.transform(frame))
 
-        # Convert the processed single instance to a dense array to match the background data format
-        if scipy.sparse.issparse(status_processed):
-            status_processed = status_processed.toarray()
-
-        # LIME's explain_instance strictly requires a 1D array for the data_row parameter
-        status_data_1d = status_processed[0]
-
-        # Generate the explanation using ONLY the isolated ML model's predict_proba method,
-        # bypassing the full pipeline since the data is already preprocessed.
+        # Explain the single patient using the original input values (always wrt Elevated Risk, label 1)
         explanation = explainer.explain_instance(
-            data_row=status_data_1d,
-            predict_fn=ml_model.predict_proba,
+            data_row=df_testing.iloc[0].to_numpy(dtype=float),
+            predict_fn=predict_original,
             num_features=10,
-            labels=(1,)
+            labels=(1,),
         )
 
         # Matplotlib figure object from the LIME explanation
@@ -292,7 +310,7 @@ def explain(df_testing: pd.DataFrame, best_model=best_model, X_train_processed: 
         html_data = explanation.as_html()
         explanation_figure = fig
         feature_weights = explanation.as_list()
-        
+
         return html_data, explanation_figure, feature_weights
 
     # ---------------------------------------------------------
